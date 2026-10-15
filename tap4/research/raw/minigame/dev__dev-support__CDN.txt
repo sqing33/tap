@@ -1,0 +1,4 @@
+# CDN部署 仅支持部分合作游戏使用，详情可工单联系我们 # 管理工具 推荐使用阿里云 ossbrowser 2.0 ,您可以在 此处 (opens new window) 找到安装指南。 合作游戏通过TapTap对接人获取 AccessKeyID、AccessKeySecret。
+ Endpoint 选择外网域名，勾选使用 HTTPS。 预设 OSS 路径，填写 tap-miniapp-3rdparty-bj 文件前缀：填入 TapTap 开发者ID/ ，比如 30001000/ ，注意最后面的斜线是必要的。 然后在高级设置中，将默认地域设置为指定地域，国内发行的游戏需设置为北京，最后点击登陆。
+ # 资源管理说明 不同的游戏上传到不到的路径，避免发生不同游戏之间同名文件被覆盖等问题，例如有两个游戏，分包放到game1/xxxx, game2/xxxx 建议每次发新版本更换cdn路径（在转换面板中设置的cdn路径），比如game1/version1/xxxx,game1/version2/xxxx，不要用新版本的资源覆盖旧版本的，不要删除旧的资源 分配的 AK 权限只能 GET 和 PUT ，如果必须要删除文件，请通过 TapTap 商务联系技术人员支持。 # 访问资源 使用 CDN 加速 OSS 资源访问，CDN 域名为 ma-3rd-al.tapimg.com 以预设 OSS 路径 oss://tap-miniapp-3rdparty-bj/examplefolder 目录下上传example.txt 文件为例，对应访问链接为
+https://ma-3rd-al.tapimg.com/examplefolder/example.txt

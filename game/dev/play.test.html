@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>play</title>
+<style>html,body{margin:0;background:#F5F1E8}#game{touch-action:none}</style></head>
+<body>
+<canvas id="game"></canvas>
+<script src="../src/tap-shim.js"></script>
+<script type="module">
+import { boot, startLevel, _internal } from '../src/game.js';
+import { setBackend, createSimBackend, _setBootAt } from '../src/ad/adapter.js';
+import levels from '../src/levels-data.js';
+import { cloneLayout, isCleared, exitMovePiece } from '../src/core/board.js';
+import { solve } from '../src/core/solver.js';
+import { computeBoardRect } from '../src/ui/render.js';
+
+const out=[];let pass=0,fail=0;
+const ok=(c,m)=>{ if(c){pass++;out.push('  ✓ '+m)}else{fail++;out.push('  ✗ '+m)} };
+function dispatch(type,x,y){
+  const c=document.getElementById('game');
+  let ev;
+  if(type.startsWith('touch')){
+    const t=new Touch({identifier:1,target:c,clientX:x,clientY:y});
+    ev=new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[t],changedTouches:[t]});
+  } else ev=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0});
+  (type==='mousemove'||type==='mouseup'?window:c).dispatchEvent(ev);
+}
+const area={x:20,y:150,w:720-40,h:1280-150-220};
+const DELTA={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]};
+
+function swipe(pieceId, dir){
+  const st=_internal.GameState, layout=st.layout;
+  const p=layout.pieces.find(x=>x.id===pieceId);
+  const br=computeBoardRect(layout,area); st._boardRect=br;
+  const cx=br.x+(p.col+p.w/2)*br.cell, cy=br.y+(p.row+p.h/2)*br.cell;
+  const [dx,dy]=DELTA[dir];
+  const from=_internal.logicalToClient(cx,cy);
+  const to=_internal.logicalToClient(cx+dx*br.cell*1.6, cy+dy*br.cell*1.6);
+  dispatch('mousedown',from.x,from.y);
+  dispatch('mousemove',to.x,to.y);
+  dispatch('mouseup',to.x,to.y);
+}
+
+function playLevel(id){
+  startLevel(id);
+  const st=_internal.GameState;
+  const sol=solve(cloneLayout(st.layout),{maxStates:400000,maxDepth:400});
+  if(!sol.solved) return {ok:false,why:'不可解'};
+  for(const mv of sol.solution){
+    // 出阵手势：就位竖将向下滑
+    const dir = (mv.dir==='out') ? 'down' : mv.dir;
+    swipe(mv.pieceId, dir);
+    // 校验这一步确实生效（步数递增）
+  }
+  return {ok:isCleared(st.layout), steps:st.steps, par:sol.distance, scene:st.scene};
+}
+
+try {
+  setBackend(createSimBackend({failRate:0,delayMs:5})); _setBootAt(Date.now()-6e5);
+  boot(levels);
+  const testIds=[1,2,3,5,12,25,42,61,80,100,110,120];
+  for(const id of testIds){
+    const r=playLevel(id);
+    if(!r.ok){ ok(false, `第 ${id} 关：手势通关失败 (${r.why||''}) steps=${r.steps} par=${r.par}`); }
+    else { ok(r.steps===r.par, `第 ${id} 关：手势通关成功，步数 ${r.steps}/${r.par}`); }
+  }
+  // 出阵专项：确认「就位竖将向下滑」真的会出阵
+  startLevel(3);
+  {
+    // 走到某竖将就位
+    const st=_internal.GameState;
+    const sol=solve(cloneLayout(st.layout),{maxStates:400000});
+    let exitedBefore=false;
+    for(const mv of sol.solution){
+      const before=_internal.GameState.layout.pieces.length;
+      const dir = (mv.dir==='out') ? 'down' : mv.dir;
+      swipe(mv.pieceId,dir);
+      const after=_internal.GameState.layout.pieces.length;
+      if(mv.dir==='out'){ exitedBefore = (after===before-1); }
+    }
+    ok(exitedBefore,'出阵手势（向下滑）确实移除了竖将');
+  }
+  // 触摸事件版本（手机）
+  startLevel(5);
+  {
+    const st=_internal.GameState;
+    const sol=solve(cloneLayout(st.layout),{maxStates:400000});
+    for(const mv of sol.solution){
+      const layout=st.layout, p=layout.pieces.find(x=>x.id===mv.pieceId);
+      const br=computeBoardRect(layout,area); st._boardRect=br;
+      const cx=br.x+(p.col+p.w/2)*br.cell, cy=br.y+(p.row+p.h/2)*br.cell;
+      const [dx,dy]=DELTA[mv.dir==='out'?'down':mv.dir];
+      const from=_internal.logicalToClient(cx,cy), to=_internal.logicalToClient(cx+dx*br.cell*1.6,cy+dy*br.cell*1.6);
+      dispatch('touchstart',from.x,from.y); dispatch('touchmove',to.x,to.y); dispatch('touchend',to.x,to.y);
+    }
+    ok(isCleared(st.layout),'触摸事件（手机）手势通关第 5 关');
+  }
+} catch(e){ fail++; out.push('  ✗ 异常: '+(e&&e.stack||e)); }
+document.body.insertAdjacentHTML('beforeend','<pre id="playout" style="font:12px monospace;background:#fff;padding:6px;white-space:pre-wrap">'+out.join('\n')+`\nPLAY: ${pass} passed, ${fail} failed`+'</pre>');
+document.title=`PLAY ${pass}P/${fail}F`;
+</script>
+</body></html>

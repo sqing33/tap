@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>方寸谜阵 · 开发预览</title>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; background: #2B2B2B; overflow: hidden; }
+    #game { display: block; margin: 0 auto; touch-action: none; background: #F5F1E8; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <script src="src/tap-shim.js"></script>
+  <script type="module">
+    import { boot, startLevel, switchScene } from './src/game.js';
+    import { setBackend, createSimBackend, createTapBackend } from './src/ad/adapter.js';
+    import levels from './src/levels-data.js';
+    // 浏览器 dev 用模拟后端（含 15% 素材未就绪概率，用于验证降级兜底）
+    setBackend(createTapBackend() || createSimBackend({ failRate: 0.15, closeEndedRate: 0.85 }));
+    boot(levels);
+    // 开发调试：?level=N 直接进入某关；?scene=map|themes|settings 直接进入某场景
+    const q = new URLSearchParams(location.search);
+    if (q.get('level')) startLevel(Number(q.get('level')));
+    if (q.get('scene')) switchScene(q.get('scene'));
+    // 调试：?autowin=N 用求解器自动通关第 N 关，验证端到端获胜路径
+    if (q.get('autowin')) {
+      const { solve } = await import('./src/core/solver.js');
+      const { cloneLayout } = await import('./src/core/board.js');
+      const { _internal } = await import('./src/game.js');
+      startLevel(Number(q.get('autowin')));
+      const sol = solve(cloneLayout(_internal.GameState.layout), { maxStates: 400000 });
+      for (const mv of sol.solution) _internal.doMove(mv.pieceId, mv.dir);
+      window.__AUTOWIN__ = { solved: sol.solved, steps: sol.solution.length };
+    }
+    if (q.get('fail')) { const { _internal } = await import('./src/game.js'); startLevel(Number(q.get('fail'))); _internal.GameState.status = 'failed'; _internal.GameState.failReason = '时间到'; }
+    // 调试：?exitshow=N 把第 N 关推进到「竖将就位（可出阵）」状态，用于查看出阵箭头
+    if (q.get('exitshow')) {
+      const { solve } = await import('./src/core/solver.js');
+      const { cloneLayout, exitMovePiece } = await import('./src/core/board.js');
+      const { _internal } = await import('./src/game.js');
+      startLevel(Number(q.get('exitshow')));
+      const sol = solve(cloneLayout(_internal.GameState.layout), { maxStates: 400000 });
+      for (const mv of sol.solution) {
+        if (exitMovePiece(_internal.GameState.layout)) break;
+        _internal.doMove(mv.pieceId, mv.dir);
+      }
+    }
+    window.__GAME__ = { boot, startLevel, switchScene };
+  </script>
+</body>
+</html>

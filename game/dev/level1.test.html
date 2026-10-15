@@ -1,0 +1,48 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>l1</title>
+<style>html,body{margin:0;background:#F5F1E8}#game{touch-action:none}</style></head><body>
+<canvas id="game"></canvas><script src="../src/tap-shim.js"></script>
+<script type="module">
+import { boot, startLevel, _internal } from '../src/game.js';
+import { setBackend, createSimBackend, _setBootAt } from '../src/ad/adapter.js';
+import levels from '../src/levels-data.js';
+import { isCleared } from '../src/core/board.js';
+import { solve } from '../src/core/solver.js';
+import { cloneLayout, exitMovePiece } from '../src/core/board.js';
+import { computeBoardRect } from '../src/ui/render.js';
+const out=[];let pass=0,fail=0;const ok=(c,m)=>{if(c){pass++;out.push('  ✓ '+m)}else{fail++;out.push('  ✗ '+m)}};
+const area={x:20,y:150,w:680,h:910};
+function swipe(id,dir){
+  const st=_internal.GameState,layout=st.layout,p=layout.pieces.find(x=>x.id===id);
+  const br=computeBoardRect(layout,area);st._boardRect=br;
+  const cx=br.x+(p.col+p.w/2)*br.cell,cy=br.y+(p.row+p.h/2)*br.cell;
+  const d={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]}[dir];
+  const f=_internal.logicalToClient(cx,cy),t=_internal.logicalToClient(cx+d[0]*br.cell*1.6,cy+d[1]*br.cell*1.6);
+  const c=document.getElementById('game');const tt=new Touch({identifier:1,target:c,clientX:f.x,clientY:f.y});
+  c.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,cancelable:true,touches:[tt],changedTouches:[tt]}));
+  const t2=new Touch({identifier:1,target:c,clientX:t.x,clientY:t.y});
+  c.dispatchEvent(new TouchEvent('touchmove',{bubbles:true,cancelable:true,touches:[t2],changedTouches:[t2]}));
+  c.dispatchEvent(new TouchEvent('touchend',{bubbles:true,cancelable:true,touches:[],changedTouches:[t2]}));
+}
+try{
+  setBackend(createSimBackend({failRate:0,delayMs:5}));_setBootAt(Date.now()-6e5);
+  boot(levels);
+  // 模拟新人：忽略教程，从第 1 关开始只用触摸手势打
+  startLevel(1); _internal.GameState.tutorial=null;
+  const st=_internal.GameState;
+  const sol=solve(cloneLayout(st.layout),{maxStates:400000});
+  ok(sol.solved,'第 1 关可解');
+  let sawExit=false;
+  for(const mv of sol.solution){
+    const dir = mv.dir==='out' ? 'down' : mv.dir;
+    if(exitMovePiece(st.layout)===mv.pieceId && mv.dir==='out') sawExit=true;
+    swipe(mv.pieceId,dir);
+  }
+  ok(sawExit,'过程中出现过「就位竖将向下滑出阵」');
+  ok(isCleared(st.layout),'第 1 关：纯触摸手势通关成功');
+  ok(st.steps===sol.distance,`步数 ${st.steps}/${sol.distance}`);
+  await new Promise(r=>setTimeout(r,400));
+  ok(st.scene==='result','进入结算页');
+}catch(e){fail++;out.push('  ✗ '+e)}
+document.body.insertAdjacentHTML('beforeend','<pre style="font:12px monospace;background:#fff;padding:6px">'+out.join('\n')+`\nL1: ${pass}P/${fail}F</pre>`);
+document.title=`L1 ${pass}P/${fail}F`;
+</script></body></html>

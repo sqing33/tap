@@ -1,0 +1,12 @@
+{
+  "name": "fangcun-mizhen",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "《方寸谜阵》— TapTap 小游戏（滑块益智）完整可运行实现",
+  "scripts": {
+    "gen": "node tools/gen-levels.mjs && node tools/bake-levels.mjs",
+    "test": "node test/run.mjs",
+    "bake": "node tools/bake-levels.mjs"
+  }
+}

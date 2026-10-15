@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>e2e</title>
+<style>html,body{margin:0;background:#F5F1E8}#game{touch-action:none}</style></head>
+<body>
+<canvas id="game"></canvas>
+<pre id="log" style="position:fixed;left:0;top:0;font:12px monospace;background:#fff;padding:6px;max-width:100%;white-space:pre-wrap"></pre>
+<script src="../src/tap-shim.js"></script>
+<script type="module">
+import { boot, startLevel, switchScene, _internal } from '../src/game.js';
+import { setBackend, createSimBackend, requestReward, canShowReward, _setBootAt } from '../src/ad/adapter.js';
+import levels from '../src/levels-data.js';
+import { solve } from '../src/core/solver.js';
+import { cloneLayout, isCleared } from '../src/core/board.js';
+import { get, getRecord } from '../src/core/progress.js';
+
+const out=[];let pass=0,fail=0;
+const ok=(c,m)=>{ if(c){pass++;out.push('  ✓ '+m)}else{fail++;out.push('  ✗ '+m)} };
+function log(){document.getElementById('log').textContent=out.join('\n');document.title=`E2E ${pass}P/${fail}F`;}
+
+try {
+  setBackend(createSimBackend({failRate:0,closeEndedRate:1,delayMs:5}));
+  _setBootAt(Date.now()-10*60*1000); // 跳过首启静默期
+  boot(levels);
+  ok(_internal.GameState.scene==='menu','启动进入主菜单');
+
+  // 1) 进入关卡
+  startLevel(1);
+  ok(_internal.GameState.scene==='game','startLevel 切到对局场景');
+  ok(_internal.GameState.layout && _internal.GameState.layout.pieces.length>0,'盘面已加载');
+
+  // 2) 求解并逐步移动 → 应触发通关 → 结算
+  const sol=solve(cloneLayout(_internal.GameState.layout),{maxStates:400000});
+  ok(sol.solved,'第 1 关可解');
+  for(const mv of sol.solution) _internal.doMove(mv.pieceId,mv.dir);
+  ok(isCleared(_internal.GameState.layout),'移动后盘面已通关');
+  ok(_internal.GameState.steps===sol.distance,`步数正确(${_internal.GameState.steps}/${sol.distance})`);
+  const rec=getRecord(1);
+  ok(rec&&rec.cleared&&rec.bestSteps===sol.distance,'通关记录已写入存档');
+
+  // 等待结算页切换
+  await new Promise(r=>setTimeout(r,400));
+  ok(_internal.GameState.scene==='result','通关后进入结算页');
+
+  // 3) 撤销 + 提示：模拟广告后端发奖
+  startLevel(2);
+  const r1=await requestReward('undo');
+  ok(r1.awarded,'RV-1 激励广告发奖成功');
+  const r2=await requestReward('hint');
+  ok(r2.awarded,'RV-2 提示广告发奖成功');
+  ok(canShowReward('undo').ok,'RV-1 配额未耗尽');
+
+  // 4) 广告失败兜底：素材未就绪 → degraded（不计数）
+  setBackend(createSimBackend({failRate:1,delayMs:5}));
+  const s=get();s.daily.rvUsed=0;s.daily.rvByFeature={undo:0,hint:0,jump:0,tempSave:0,trial:0};
+  const r3=await requestReward('tempSave');
+  ok(r3.reason==='degraded'&&!r3.awarded,'素材未就绪 → 走降级兜底且不计数');
+
+  // 5) 场景切换
+  switchScene('map'); ok(_internal.GameState.scene==='map','切到关卡地图');
+  switchScene('themes'); ok(_internal.GameState.scene==='themes','切到主题图鉴');
+  switchScene('settings'); ok(_internal.GameState.scene==='settings','切到设置');
+  switchScene('menu'); ok(_internal.GameState.scene==='menu','切回主菜单');
+} catch(e){ fail++; out.push('  ✗ 异常: '+(e&&e.stack||e)); }
+out.push(`\nE2E: ${pass} passed, ${fail} failed`);
+log();
+console.log(document.title);
+</script>
+</body></html>

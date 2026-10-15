@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>touch</title>
+<style>html,body{margin:0;background:#F5F1E8}#game{touch-action:none}</style></head>
+<body>
+<canvas id="game"></canvas>
+<script src="../src/tap-shim.js"></script>
+<script type="module">
+import { boot, startLevel, _internal } from '../src/game.js';
+import { setBackend, createSimBackend, _setBootAt } from '../src/ad/adapter.js';
+import levels from '../src/levels-data.js';
+import { buildGrid, slideDistance } from '../src/core/board.js';
+import { computeBoardRect } from '../src/ui/render.js';
+
+const out=[];let pass=0,fail=0;
+const ok=(c,m)=>{ if(c){pass++;out.push('  ✓ '+m)}else{fail++;out.push('  ✗ '+m)} };
+function dispatch(type, x, y){
+  const c=document.getElementById('game');
+  const Ev = type.startsWith('touch') ? TouchEvent : MouseEvent;
+  let ev;
+  if(type.startsWith('touch')){
+    const t=new Touch({identifier:1,target:c,clientX:x,clientY:y});
+    ev=new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[t],changedTouches:[t]});
+  } else {
+    ev=new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0});
+  }
+  (type==='mousemove'||type==='mouseup'?window:c).dispatchEvent(ev);
+}
+try {
+  setBackend(createSimBackend({failRate:0,delayMs:5})); _setBootAt(Date.now()-6e5);
+  boot(levels); startLevel(2);
+  const st=_internal.GameState;
+  const layout=st.layout;
+  const grid=buildGrid(layout);
+  // 找一枚能滑动的滑块与方向
+  let pick=null;
+  for(const p of layout.pieces){ for(const d of ['up','down','left','right']){ if(slideDistance(layout,grid,p.id,d)>0){ pick={p,d}; break; } } if(pick) break; }
+  ok(!!pick, '找到可滑动的滑块');
+
+  const area={x:20,y:150,w:720-40,h:1280-150-220};
+  const br=computeBoardRect(layout,area);
+  _internal.GameState._boardRect=br; // 等价于渲染帧已执行（真实运行态下每帧都会设置）
+  const cx=br.x+(pick.p.col+pick.p.w/2)*br.cell;
+  const cy=br.y+(pick.p.row+pick.p.h/2)*br.cell;
+  const delta={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]}[pick.d];
+  const to=_internal.logicalToClient(cx+delta[0]*br.cell*1.5, cy+delta[1]*br.cell*1.5);
+  const from=_internal.logicalToClient(cx, cy);
+
+  const before=st.steps;
+  // 方式 A：鼠标事件（桌面）
+  dispatch('mousedown', from.x, from.y);
+  dispatch('mousemove', to.x, to.y);
+  dispatch('mouseup', to.x, to.y);
+  ok(st.steps===before+1, `鼠标拖动触发滑动（步数 ${before} → ${st.steps}）`);
+
+  // 方式 B：触摸事件（手机）
+  startLevel(3);
+  const st2=_internal.GameState; const l2=st2.layout; const g2=buildGrid(l2);
+  let pk=null;
+  for(const p of l2.pieces){ for(const d of ['up','down','left','right']){ if(slideDistance(l2,g2,p.id,d)>0){ pk={p,d}; break; } } if(pk) break; }
+  const br2=computeBoardRect(l2,area);
+  _internal.GameState._boardRect=br2;
+  const c2x=br2.x+(pk.p.col+pk.p.w/2)*br2.cell, c2y=br2.y+(pk.p.row+pk.p.h/2)*br2.cell;
+  const dl={up:[0,-1],down:[0,1],left:[-1,0],right:[1,0]}[pk.d];
+  const t2=_internal.logicalToClient(c2x+dl[0]*br2.cell*1.5, c2y+dl[1]*br2.cell*1.5);
+  const f2=_internal.logicalToClient(c2x, c2y);
+  const b2=st2.steps;
+  dispatch('touchstart', f2.x, f2.y);
+  dispatch('touchmove', t2.x, t2.y);
+  dispatch('touchend', t2.x, t2.y);
+  ok(st2.steps===b2+1, `触摸拖动触发滑动（步数 ${b2} → ${st2.steps}）`);
+} catch(e){ fail++; out.push('  ✗ 异常: '+(e&&e.stack||e)); }
+document.body.insertAdjacentHTML('beforeend','<pre style="font:12px monospace;background:#fff;padding:6px;white-space:pre-wrap">'+out.join('\n')+`\nTOUCH: ${pass} passed, ${fail} failed`+'</pre>');
+document.title=`TOUCH ${pass}P/${fail}F`;
+</script>
+</body></html>
