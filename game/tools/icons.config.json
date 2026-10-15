@@ -1,0 +1,24 @@
+{
+  "zodiac": {
+    "name": "十二生肖",
+    "palette": "morandi muted earthy red and ochre palette",
+    "symbols": [
+      "a cute rat face, front view, round ears",
+      "a cute ox head with curved horns, front view",
+      "a cute tiger head with stripes, front view",
+      "a cute rabbit with long ears, front view",
+      "a chinese dragon head, front view, stylized",
+      "a coiled snake, front view, stylized",
+      "a horse head with mane, front view",
+      "a goat head with curved horns and beard, front view",
+      "a monkey head, front view, stylized",
+      "a rooster head with comb, front view",
+      "a dog head with floppy ears, front view",
+      "a pig head with snout, front view",
+      "a chinese cloud ornament, auspicious ruyi cloud shape",
+      "a double fish koi ornament, symmetric",
+      "a chinese lantern, rounded shape",
+      "a plum blossom branch with five petals"
+    ]
+  }
+}

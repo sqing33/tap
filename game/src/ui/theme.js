@@ -1,5 +1,12 @@
-// src/ui/theme.js —— 12 套主题的程序化绘制（对应方案 §6.2 的 168 枚滑块图标）
+// src/ui/theme.js —— 12 套主题绘制（对应方案 §6.2 的 168 枚滑块图标）
+//
+// 绘制优先级（零风险渐进接入）：
+//   ① 若 assets/themes/<theme>/<sym>.webp 已预载 → 用贴图绘制符号本体；
+//   ② 否则 → 回落到本文件的程序化几何符号（**永不白屏**）。
+//   底块始终由代码绘制：颜色深浅 = 棋子类型（竖将/横将/单格兵），属玩法信息，不能交给素材。
 // 不打包位图：每枚图标按主题色 + 图形符号离屏绘制一次并缓存（对应方案「程序化绘制为主」）。
+import { getPieceImage } from './assets.js';
+
 export const THEMES = [
   { id: 'classic',    name: '经典原木', unlock: { type: 'default' } },
   { id: 'zodiac',     name: '十二生肖', unlock: { type: 'level', level: 6 } },
@@ -17,7 +24,7 @@ export const THEMES = [
 
 const PALETTE = {
   classic:    { v: '#8B5A2B', h: '#B8895A', s: '#D9BD97', ink: '#2B2B2B' },
-  zodiac:     { v: '#C0392B', h: '#E08A7A', s: '#F2C9BF', ink: '#2B2B2B' },
+  zodiac:     { v: '#A8382C', h: '#D07A5A', s: '#F0CDB4', ink: '#2B2B2B' },
   food:       { v: '#D35400', h: '#E8A55C', s: '#F6D9B0', ink: '#2B2B2B' },
   traffic:    { v: '#1F6F8B', h: '#5FA8C0', s: '#B7D8E3', ink: '#0E2A34' },
   solar:      { v: '#2E7D5B', h: '#6BB08E', s: '#BCDDCB', ink: '#123A29' },
@@ -70,7 +77,46 @@ export function drawPieceIcon(ctx, x, y, w, h, themeId, kind, index) {
   ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.stroke();
   // 符号颜色：深色底用浅符号，浅色底用深符号
   const light = (kind === 's');
-  drawSymbol(ctx, index, x + w * 0.18, y + h * 0.18, Math.min(w, h) * 0.64, light ? pal.ink : 'rgba(255,255,255,0.92)');
+  const symColor = light ? pal.ink : 'rgba(255,255,255,0.92)';
+  // ① 贴图优先（符号本体，透明底）；未就绪则 ② 回落程序化几何符号
+  if (drawPieceSprite(ctx, x, y, w, h, themeId, index)) return;
+  drawSymbol(ctx, index, x + w * 0.18, y + h * 0.18, Math.min(w, h) * 0.64, symColor);
+}
+
+// 贴图层：命中已预载素材则绘制，返回 true；否则 false（调用方回落）
+function drawPieceSprite(ctx, x, y, w, h, themeId, index) {
+  const img = getPieceImageSafe(themeId, index);
+  if (!img || !img.complete || !img.naturalWidth) return false;
+  // 符号本体在底块内的安全区。贴图本身已含留白，故放大到 0.92 视觉占比接近程序化符号。
+  const s = Math.min(w, h) * 1.0;
+  const cx = x + w / 2, cy = y + h / 2;
+  try {
+    // 贴图是深色立体图标，而底块色相随棋子类型变化（竖将深红 / 单格兵浅棕），
+    // 对比度无法靠底色统一保证 → 统一叠一层浅色描边，保证任何底色上都清晰可辨。
+    ctx.save();
+    // 浅色 halo：贴图是深色立体图标，底块色随棋子类型变化，
+    // 统一叠一层暖白描边，保证在深/浅底块上都清晰可辨。
+    const halo = 'rgba(255, 250, 240, 0.92)';
+    for (let pass = 0; pass < 3; pass++) {
+      ctx.shadowColor = halo;
+      ctx.shadowBlur = Math.max(3, s * (0.10 + pass * 0.05));
+      ctx.drawImage(img, cx - s / 2, cy - s / 2, s, s);
+    }
+    ctx.restore();
+    return true;
+  } catch (e) {
+    return false; // 绘制异常也不影响游戏
+  }
+}
+
+// 惰性拿 assets 模块（core/Node 环境无 Image 时安全降级为 null）
+let _assets = null;
+function getPieceImageSafe(themeId, index) {
+  if (_assets === null) {
+    try { _assets = getPieceImage; } catch (e) { _assets = false; }
+  }
+  if (!_assets) return null;
+  try { return _assets(themeId, index); } catch (e) { return null; }
 }
 
 export function roundRect(ctx, x, y, w, h, r) {
