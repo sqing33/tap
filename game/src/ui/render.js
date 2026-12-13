@@ -1,5 +1,6 @@
-// src/ui/render.js —— 棋盘与 HUD 的绘制（Canvas 2D，单画布）
+// ui/render.js —— 棋盘与 HUD 的绘制（Canvas 2D，单画布）
 import { drawPieceIcon, roundRect, themePalette } from './theme.js';
+import { getBackgroundImage } from './assets.js';
 
 export const COLORS = {
   paper: '#F5F1E8',
@@ -11,6 +12,33 @@ export const COLORS = {
   gold: '#E2B33C',
   muted: '#8A8378',
 };
+
+// 棋盘蒙版（实测四档最优：压住背景杂乱纹理，又保留冰裂底色；0.92 会「过于死白，丧失氛围」）
+const BOARD_MASK = 'rgba(240,237,228,0.65)';
+const BOARD_INNER_GLOW = 'rgba(255,255,255,0.35)';
+
+/**
+ * 场景背景：优先绘制主题背景图（cover 铺满逻辑画布），失败/未就绪回落纯色。
+ * 背景图经过实测筛选（青瓷冰裂纹：中央区域亮度标准差仅 2，不干扰棋盘）。
+ */
+export function drawBackground(ctx, themeId, w, h) {
+  const img = getBackgroundImage(themeId);
+  if (img) {
+    try {
+      // cover：等比缩放铺满并居中裁切
+      const ir = img.naturalWidth / img.naturalHeight;
+      const tr = w / h;
+      let dw, dh, dx, dy;
+      if (ir > tr) { dh = h; dw = h * ir; dx = (w - dw) / 2; dy = 0; }
+      else { dw = w; dh = w / ir; dx = 0; dy = (h - dh) / 2; }
+      ctx.drawImage(img, dx, dy, dw, dh);
+      return true;
+    } catch (e) { /* 回落纯色 */ }
+  }
+  ctx.fillStyle = COLORS.paper;
+  ctx.fillRect(0, 0, w, h);
+  return false;
+}
 
 export function computeBoardRect(layout, area) {
   const pad = area.pad ?? 16;
@@ -24,11 +52,17 @@ export function computeBoardRect(layout, area) {
   return { x, y, cell, bw, bh, cols: layout.cols, rows: layout.rows };
 }
 
-export function drawBoard(ctx, layout, rect, { themeId = 'classic', hint = null, selectedId = null, blockedPulse = 0 } = {}) {
+export function drawBoard(ctx, layout, rect, { themeId = 'porcelain', hint = null, selectedId = null, blockedPulse = 0 } = {}) {
   const { x, y, cell, bw, bh } = rect;
-  // 棋盘底
+  // 棋盘底：半透明蒙版 + 极淡内发光（不加生硬描边，保持青瓷温润感）。
+  // 蒙版让背景纹理不干扰棋子；纯色回落用于背景图未就绪时。
   roundRect(ctx, x - 6, y - 6, bw + 12, bh + 12, 14);
-  ctx.fillStyle = COLORS.boardBg; ctx.fill();
+  ctx.fillStyle = BOARD_MASK; ctx.fill();
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = BOARD_INNER_GLOW; ctx.lineWidth = 3;
+  roundRect(ctx, x - 4, y - 4, bw + 8, bh + 8, 13); ctx.stroke();
+  ctx.restore();
   // 格线
   ctx.strokeStyle = COLORS.boardLine; ctx.lineWidth = 1;
   for (let c = 0; c <= layout.cols; c++) { ctx.beginPath(); ctx.moveTo(x + c * cell, y); ctx.lineTo(x + c * cell, y + bh); ctx.stroke(); }

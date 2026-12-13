@@ -51,13 +51,12 @@ try {
 
   // 4) 广告失败兜底：素材未就绪 → degraded（不计数）
   setBackend(createSimBackend({failRate:1,delayMs:5}));
-  const s=get();s.daily.rvUsed=0;s.daily.rvByFeature={undo:0,hint:0,jump:0,tempSave:0,trial:0};
+  const s=get();s.daily.rvUsed=0;s.daily.rvByFeature={undo:0,hint:0,jump:0,tempSave:0};
   const r3=await requestReward('tempSave');
   ok(r3.reason==='degraded'&&!r3.awarded,'素材未就绪 → 走降级兜底且不计数');
 
   // 5) 场景切换
   switchScene('map'); ok(_internal.GameState.scene==='map','切到关卡地图');
-  switchScene('themes'); ok(_internal.GameState.scene==='themes','切到主题图鉴');
   switchScene('settings'); ok(_internal.GameState.scene==='settings','切到设置');
   switchScene('menu'); ok(_internal.GameState.scene==='menu','切回主菜单');
 } catch(e){ fail++; out.push('  ✗ 异常: '+(e&&e.stack||e)); }

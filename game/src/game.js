@@ -1,14 +1,16 @@
 // src/game.js —— 入口与主循环：创建画布、注册触摸、驱动 rAF、分发场景切换。
 // 持有全局 GameState，但不含玩法规则（规则在 core/*）。
 import { isTap, sys, showToast, vibrateShort, share, addToHomeScreen } from './platform.js';
-import { load, get, saveNow, recordClear, getRecord, isUnlocked, rolloverIfNeeded, consumeTrial } from './core/progress.js';
+import { load, get, saveNow, recordClear, getRecord, isUnlocked, rolloverIfNeeded } from './core/progress.js';
 import { setLevels, loadLevels, getLevel, getLevels } from './core/levels.js';
 import { cloneLayout, buildGrid, slideDistance, DIRS, applySlide, exitMovePiece, isCleared, legalMoves } from './core/board.js';
 import { starsFor, violatesBlock, timeUp, hintFrom, readyToExit } from './core/rules.js';
 import { requestReward, maybeShowInterstitial, bannerShow, bannerHide, canShowReward, FEATURE_CAPS, featureUsedToday } from './ad/adapter.js';
-import { THEMES, themeById, drawPieceIcon } from './ui/theme.js';
-import { COLORS, computeBoardRect, drawBoard, drawButton, hit, text } from './ui/render.js';
-import { Sfx, toggleSound, resumeOnGesture } from './audio.js';
+import { drawPieceIcon, THEME_ID } from './ui/theme.js';
+import { preloadTheme, preloadBackground } from './ui/assets.js';
+import { preloadEffects, playEffect, drawEffect, effectPlaying } from './ui/effects.js';
+import { COLORS, computeBoardRect, drawBoard, drawButton, drawBackground, hit, text } from './ui/render.js';
+import { Sfx, toggleSound, resumeOnGesture, preloadAudio, setBgmScene } from './audio.js';
 
 // ---------- 画布 ----------
 // 设计分辨率 720×1280，等比缩放适配任意视口（手机竖屏 / 平板 / 桌面），居中留边。
@@ -73,8 +75,6 @@ const GameState = {
   failReason: '',
   dragging: null,
   lastResult: null,
-  selectedThemeId: 'classic',
-  themeTrialId: null,
   toast: null,
   t: 0,
   confirm: null,        // { title, body, onOk, onCancel }
@@ -98,7 +98,6 @@ const menuScene = {
     const rects = [];
     rects.push(mk('继续游戏', () => startLevel(Math.min(unlock, 120))));
     rects.push(mk('关卡地图', () => switchScene('map')));
-    rects.push(mk('主题图鉴', () => switchScene('themes')));
     rects.push(mk('设置', () => switchScene('settings')));
     GameState._menuRects = rects;
     text(ctx, `已解锁至第 ${unlock} 关 · 每日谜题 ${get().daily.dailyPuzzleDone ? '已完成' : '待挑战'}`, LW / 2, y + 20, { size: 24, align: 'center', color: COLORS.muted });
@@ -182,7 +181,7 @@ const gameScene = {
     const area = { x: 20, y: 150, w: LW - 40, h: LH - 150 - 220 };
     const rect = computeBoardRect(layout, area);
     GameState._boardRect = rect;
-    drawBoard(ctx, layout, rect, { themeId: GameState.selectedThemeId, hint: GameState.hint, selectedId: GameState.dragging ? GameState.dragging.pieceId : null, blockedPulse: t });
+    drawBoard(ctx, layout, rect, { themeId: THEME_ID, hint: GameState.hint, selectedId: GameState.dragging ? GameState.dragging.pieceId : null, blockedPulse: t });
     // 底部按钮
     const by = LH - 190, bh = 78, gap = 14;
     const bw = (LW - 80 - gap * 3) / 4;
@@ -276,9 +275,7 @@ const resultScene = {
     const bx = 160, bw = 400, bh = 78, gap = 20; let y = 640;
     const rects = [];
     const mk = (label, fn, opts = {}) => { const rc = Object.assign(drawButton(ctx, bx, y, bw, bh, label, opts), { fn }); y += bh + gap; return rc; };
-    const trialLeft = get().themes.trial;
     rects.push(mk('下一关', () => { const next = r.levelId + 1; if (next <= getLevels().length) startLevel(next); else switchScene('menu'); }));
-    if (!r.bySkip) rects.push(mk('试用主题（广告）', () => trialTheme(r.levelId), { adBadge: true }));
     rects.push(mk('分享战绩', () => { share({ title: '方寸谜阵', summary: `第 ${r.levelId} 关，用 ${r.steps} 步通关`, path: '/levels' }); showToast('已调起分享（不与奖励挂钩）'); }));
     rects.push(mk('重玩本关', () => startLevel(r.levelId)));
     rects.push(mk('返回地图', () => switchScene('map')));
@@ -288,85 +285,6 @@ const resultScene = {
     for (const rc of (GameState._resultRects || [])) if (hit(rc, x, y)) { Sfx.tap(); rc.fn(); return; }
   },
 };
-
-async function trialTheme(levelId) {
-  const res = await requestReward('trial');
-  if (res.awarded) {
-    // 试用一套未解锁主题打一关
-    const locked = THEMES.filter((th) => !get().themes.unlocked.includes(th.id));
-    const pick = locked[0] || THEMES[1];
-    GameState.themeTrialId = pick.id;
-    showToast(`已解锁「${pick.name}」试用 1 关`);
-  } else if (res.reason === 'degraded') {
-    // 非广告降级：免费给一次（不计为广告奖励）
-    const locked = THEMES.filter((th) => !get().themes.unlocked.includes(th.id));
-    const pick = locked[0] || THEMES[1];
-    GameState.themeTrialId = pick.id;
-    showToast('网络不太好，先免费送你一次主题试用');
-  } else if (res.reason === 'notEnded') {
-    showToast('完整观看后才能获得主题试用');
-  } else if (res.reason === 'globalCap' || res.reason === 'featureCap') {
-    showToast('今日次数已用完，明天再来');
-  } else {
-    showToast('暂时无法加载广告');
-  }
-}
-
-// ---------- 场景：主题图鉴 ----------
-const themesScene = {
-  enter() { bannerShow(); },
-  render() {
-    bg();
-    text(ctx, '主题图鉴', 40, 70, { size: 44, bold: true });
-    const unlocked = get().themes.unlocked;
-    const cols = 3, cw = 200, ch = 180, gx = 30, gy = 30;
-    const startX = 40, startY = 150;
-    const rects = [];
-    for (let i = 0; i < THEMES.length; i++) {
-      const th = THEMES[i];
-      const x = startX + (i % cols) * (cw + gx);
-      const y = startY + Math.floor(i / cols) * (ch + gy);
-      const ok = unlocked.includes(th.id);
-      ctx.save();
-      if (!ok) ctx.globalAlpha = 0.4;
-      ctx.fillStyle = '#fff'; ctx.fillRect(x, y, cw, ch);
-      ctx.strokeStyle = 'rgba(43,43,43,0.15)'; ctx.strokeRect(x, y, cw, ch);
-      // 预览三枚滑块
-      drawPreview(x + 20, y + 16, cw - 40, 90, th.id);
-      text(ctx, th.name, x + cw / 2, y + ch - 46, { size: 26, align: 'center', color: COLORS.ink });
-      text(ctx, ok ? '已解锁' : unlockText(th), x + cw / 2, y + ch - 18, { size: 18, align: 'center', color: ok ? COLORS.muted : COLORS.accent });
-      ctx.restore();
-      rects.push({ x, y, w: cw, h: ch, id: th.id, ok });
-    }
-    GameState._themeRects = rects;
-    drawButton(ctx, 40, LH - 100, 180, 64, '返回', { bg: COLORS.soft });
-  },
-  tap(x, y) {
-    if (hit({ x: 40, y: LH - 100, w: 180, h: 64 }, x, y)) { switchScene('menu'); return; }
-    for (const r of (GameState._themeRects || [])) {
-      if (hit(r, x, y)) {
-        if (r.ok) { GameState.selectedThemeId = r.id; saveNow(); showToast('已切换主题'); }
-        else showToast('尚未解锁：' + unlockText(themeById(r.id)));
-        return;
-      }
-    }
-  },
-};
-
-function drawPreview(x, y, w, h, themeId) {
-  const ww = w / 3 - 8;
-  drawPieceIconLocal(x, y + 6, ww, h - 12, themeId, 'v', 0);
-  drawPieceIconLocal(x + ww + 12, y + 20, ww, h - 40, themeId, 'h', 4);
-  drawPieceIconLocal(x + (ww + 12) * 2, y + 30, ww, h - 60, themeId, 's', 8);
-}
-function drawPieceIconLocal(x, y, w, h, themeId, kind, idx) {
-  drawPieceIcon(ctx, x, y, w, h, themeId, kind, idx);
-}
-function unlockText(th) {
-  if (th.unlock.type === 'default') return '默认解锁';
-  if (th.unlock.type === 'level') return `通关第 ${th.unlock.level} 关解锁`;
-  return `每日谜题累计 ${th.unlock.count} 次解锁`;
-}
 
 // ---------- 场景：设置 ----------
 const settingsScene = {
@@ -404,13 +322,15 @@ let hintCharges = 0;
 function rewardHintCharges() { showToast('获得 1 次免费提示（与评价无关）'); }
 
 // ---------- 场景管理 ----------
-const SCENES = { menu: menuScene, map: mapScene, game: gameScene, result: resultScene, themes: themesScene, settings: settingsScene };
+const SCENES = { menu: menuScene, map: mapScene, game: gameScene, result: resultScene, settings: settingsScene };
 export function switchScene(name) {
   const cur = SCENES[GameState.scene];
   if (cur && cur.leave) cur.leave();
   GameState.scene = name;
   const nxt = SCENES[name];
   if (nxt && nxt.enter) nxt.enter();
+  // 进入对局暂停 BGM（减少干扰），其余场景恢复
+  setBgmScene(name === 'game');
 }
 
 // ---------- 关卡流程 ----------
@@ -435,6 +355,24 @@ export function startLevel(levelId, opts = {}) {
   if (!get().settings.tutorialSeen && levelId === 1) GameState.tutorial = { step: 0 };
   bannerHide();
   switchScene('game');
+  ensureAssets();
+}
+
+/**
+ * 预载棋子贴图与背景图（首次调用即触发，之后走缓存不再重复请求）。
+ * 加载失败自动回落程序化绘制，不影响游戏 —— 这是「素材缺失也不白屏」的保障。
+ */
+let _assetsStarted = false;
+function ensureAssets() {
+  if (_assetsStarted) return;
+  _assetsStarted = true;
+  const done = () => { GameState.assetsReady = true; };
+  try {
+    preloadBackground(THEME_ID).then(done, done);
+    preloadTheme(THEME_ID).then(done, done);
+    preloadEffects(['clear', 'exit']);
+    preloadAudio();
+  } catch (e) { done(); }
 }
 function leaveToMap() { bannerHide(); switchScene('map'); }
 function restartLevel() {
@@ -464,7 +402,7 @@ function doMove(pieceId, dir) {
   GameState.undoStack.push({ layout: before, steps: GameState.steps - 1 });
   if (GameState.undoStack.length > 200) GameState.undoStack.shift();
   GameState.hint = null;
-  if (res.exitedId) { Sfx.exit(); vibrateShort(); } else Sfx.slide();
+  if (res.exitedId) { Sfx.exit(); vibrateShort(); playEffect('exit'); } else Sfx.slide();
   saveNow();
   if (isCleared(layout)) { onCleared(); }
 }
@@ -478,7 +416,7 @@ function onCleared() {
   GameState.lastResult = { levelId: lv.id, steps: GameState.steps, par: lv.par, timeMs, stars, bySkip: false };
   GameState._clearAt = now();
   Sfx.clear();
-  if (GameState.themeTrialId) { GameState.selectedThemeId = GameState.themeTrialId; GameState.themeTrialId = null; }
+  playEffect('clear');   // 通关光效（加色混合，叠在真实盘面上）
   // 章节结算页（每 12 关）触发一次插屏
   setTimeout(() => { maybeShowInterstitial('chapter'); switchScene('result'); }, 260);
 }
@@ -627,7 +565,7 @@ function drawToast() {
 }
 
 // ---------- 通用绘制 ----------
-function bg() { ctx.fillStyle = COLORS.paper; ctx.fillRect(0, 0, LW, LH); }
+function bg() { drawBackground(ctx, THEME_ID, LW, LH); }
 function star(cx, cy, r, color) {
   ctx.save(); ctx.fillStyle = color; ctx.beginPath();
   for (let i = 0; i < 10; i++) { const ang = -Math.PI / 2 + i * Math.PI / 5; const rad = i % 2 ? r * 0.45 : r; ctx[i ? 'lineTo' : 'moveTo'](cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad); }
@@ -711,6 +649,8 @@ function frame() {
   applyBaseTransform();
   const s = SCENES[GameState.scene];
   if (s && s.render) s.render(t);
+  // 特效层：最后绘制，加色混合叠加在场景之上（跨场景延续，通关后可播到结算页）
+  if (effectPlaying()) drawEffect(ctx, LW, LH);
   if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(frame);
 }
 
@@ -725,6 +665,7 @@ export function boot(rawLevels, adBackend) {
     get().settings.privacyAccepted = true; saveNow();
   }
   switchScene('menu');
+  ensureAssets();   // 启动即预载棋子贴图与背景（修复「玩家看不到贴图」的关键）
   if (typeof requestAnimationFrame !== 'undefined') requestAnimationFrame(frame);
   else setInterval(frame, 16);
 }

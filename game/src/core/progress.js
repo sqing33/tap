@@ -9,11 +9,10 @@ const DEFAULT = () => ({
   version: SAVE_VERSION,
   unlockedMax: 1,
   records: {},
-  themes: { unlocked: ['classic', 'zodiac', 'food'], trial: null },
   daily: {
     date: todayStr(),
     rvUsed: 0,
-    rvByFeature: { undo: 0, hint: 0, jump: 0, tempSave: 0, trial: 0 },
+    rvByFeature: { undo: 0, hint: 0, jump: 0, tempSave: 0 },
     itUsed: 0,
     freeUndoUsedInLevel: {}, // 关卡内免费撤销用尽记录（每次进关重置）
     freeTempSaveUsed: 0,
@@ -50,7 +49,6 @@ function migrate(data) {
   merged.daily.freeUndoUsedInLevel = (data.daily && data.daily.freeUndoUsedInLevel) || {};
   merged.adState = { ...def.adState, ...(data.adState || {}) };
   merged.settings = { ...def.settings, ...(data.settings || {}) };
-  merged.themes = { ...def.themes, ...(data.themes || {}) };
   merged.stats = { ...def.stats, ...(data.stats || {}) };
   merged.version = SAVE_VERSION;
   // 冷启动：单会话插屏计数归零
@@ -66,7 +64,7 @@ export function rolloverIfNeeded() {
   if (state.daily.date !== t) {
     state.daily.date = t;
     state.daily.rvUsed = 0;
-    state.daily.rvByFeature = { undo: 0, hint: 0, jump: 0, tempSave: 0, trial: 0 };
+    state.daily.rvByFeature = { undo: 0, hint: 0, jump: 0, tempSave: 0 };
     state.daily.itUsed = 0;
     state.daily.freeUndoUsedInLevel = {};
     state.daily.freeTempSaveUsed = 0;
@@ -121,11 +119,3 @@ export function isUnlocked(levelId) { return levelId <= state.unlockedMax; }
 
 export function setSetting(k, v) { state.settings[k] = v; markDirty(); }
 export function acceptPrivacy() { state.settings.privacyAccepted = true; markDirty(); }
-
-export function trialTheme(themeId, levels = 1) { state.themes.trial = { themeId, remainLevels: levels }; markDirty(); }
-export function consumeTrial() {
-  if (!state.themes.trial) return;
-  state.themes.trial.remainLevels -= 1;
-  if (state.themes.trial.remainLevels <= 0) state.themes.trial = null;
-  markDirty();
-}

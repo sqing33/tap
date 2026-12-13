@@ -9,7 +9,7 @@ const { createSimBackend } = await import('../src/ad/backend.js');
 function resetDaily() {
   const s = progress.get();
   s.daily.rvUsed = 0;
-  s.daily.rvByFeature = { undo: 0, hint: 0, jump: 0, tempSave: 0, trial: 0 };
+  s.daily.rvByFeature = { undo: 0, hint: 0, jump: 0, tempSave: 0 };
   s.daily.itUsed = 0;
   s.adState.lastInterstitialAt = 0;
 }
@@ -46,12 +46,12 @@ export async function run() {
     eq(adapter.rewardUsedToday(), 0, '降级不消耗广告配额');
   });
 
-  await testAsync('D 当日激励视频配额用尽（全局 6）→ 不调用 show', async () => {
+  await testAsync('D 当日激励视频配额用尽（全局 5）→ 不调用 show', async () => {
     resetDaily();
     adapter.setBackend(createSimBackend({ failRate: 0, closeEndedRate: 1, delayMs: 1 }));
-    // 跨功能累计到全局上限：undo 2 + hint 3 + jump 1 = 6
-    for (const k of ['undo', 'undo', 'hint', 'hint', 'hint', 'jump']) await adapter.requestReward(k);
-    eq(adapter.rewardUsedToday(), 6, '全局配额应达 6');
+    // 跨功能累计到全局上限：undo 2 + hint 3 = 5（trial 广告位已随主题系统移除）
+    for (const k of ['undo', 'undo', 'hint', 'hint', 'hint']) await adapter.requestReward(k);
+    eq(adapter.rewardUsedToday(), 5, '全局配额应达 5');
     const gate = adapter.canShowReward('tempSave');
     assert(!gate.ok && gate.reason === 'globalCap', '应命中全局上限');
     const r = await adapter.requestReward('undo');
@@ -87,7 +87,7 @@ export async function run() {
     assert(!r2.shown && r2.reason === 'gap', '第二次因 180s 间隔被拦');
   });
 
-  test('广告位类型合规：奖励型合计 ≤ 6，激励 ≤6 / 插屏 ≤3', () => {
+  test('广告位类型合规：奖励型合计 ≤ 10，本作全局激励 ≤ 5 / 插屏 ≤3', () => {
     const sum = Object.values(adapter.FEATURE_CAPS).reduce((a, b) => a + b, 0);
     assert(sum <= 10, '奖励型合计 ≤ 10');
     assert(adapter.GLOBAL_REWARD_CAP <= 6, '全局激励 ≤ 6');

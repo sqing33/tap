@@ -19,18 +19,7 @@
     // 浏览器 dev 用模拟后端（含 15% 素材未就绪概率，用于验证降级兜底）
     setBackend(createTapBackend() || createSimBackend({ failRate: 0.15, closeEndedRate: 0.85 }));
     boot(levels);
-    // 预载棋子贴图。失败自动回落程序化绘制，不影响游戏。
-    const qTheme = new URLSearchParams(location.search).get('theme');
-    const bootTheme = qTheme || 'zodiac';
-    if (qTheme) {
-      // 调试：?theme=xxx 切换主题
-      const { _internal } = await import('./src/game.js');
-      _internal.GameState.selectedThemeId = qTheme;
-    }
-    import('./src/ui/assets.js').then(({ preloadTheme }) => {
-      preloadTheme(bootTheme).then(() => { window.__ASSETS_READY__ = true; });
-    }).catch(() => {});
-    // 开发调试：?level=N 直接进入某关；?scene=map|themes|settings 直接进入某场景
+    // 开发调试：?level=N 直接进入某关；?scene=map|settings 直接进入某场景
     const q = new URLSearchParams(location.search);
     if (q.get('level')) startLevel(Number(q.get('level')));
     if (q.get('scene')) switchScene(q.get('scene'));

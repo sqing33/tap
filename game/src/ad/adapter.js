@@ -8,8 +8,8 @@
 import { get, markDirty } from '../core/progress.js';
 import { isTap } from '../platform.js';
 
-export const GLOBAL_REWARD_CAP = 6;      // 每日奖励型广告总量硬上限（通用规范 ≤10，本作 ≤6）
-export const FEATURE_CAPS = { undo: 2, hint: 3, jump: 1, tempSave: 1, trial: 1 };
+export const GLOBAL_REWARD_CAP = 5;      // 每日奖励型广告总量硬上限（通用规范 ≤10，本作 ≤5）
+export const FEATURE_CAPS = { undo: 2, hint: 3, jump: 1, tempSave: 1 };
 export const INTERSTITIAL_DAILY_CAP = 3; // 硬上限；本作实际设计 ≤2
 export const INTERSTITIAL_GAP_MS = 180 * 1000;
 export const FIRST_BOOT_QUIET_MS = 60 * 1000; // 首启 60s 内无任何广告
